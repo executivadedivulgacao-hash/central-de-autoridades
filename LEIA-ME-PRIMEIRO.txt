@@ -1,0 +1,24 @@
+CENTRAL DE AUTORIDADES — PRIMEIRA ESTRUTURA DO SITE
+
+O QUE ESTA VERSÃO FAZ
+- Apresenta a página inicial.
+- Permite pesquisar nome ou cargo na tabela public.autoridades do Supabase.
+- Exibe somente os campos básicos: id, nome_completo, cargo, situacao e orgao_id.
+- Não consulta nem exibe e-mail, telefone, ramal ou endereço.
+- Mostra a área de contatos como reservada, mas ainda não implementa assinatura nem pagamento.
+
+IMPORTANTE
+Este projeto ainda não é o site final de produção. Não publique para clientes nem receba pagamentos por esta versão.
+Não coloque senha, service_role key ou qualquer chave secreta no navegador.
+Use somente a chave PUBLICÁVEL do Supabase no NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.
+
+PRÓXIMA ETAPA TÉCNICA
+1. Instalar Node.js (versão LTS) e extrair esta pasta.
+2. Criar um arquivo chamado .env.local nesta pasta, copiando o conteúdo de .env.example.
+3. Preencher a URL e a chave publicável do Supabase (a chave pública pode ser usada no navegador).
+4. No terminal, dentro desta pasta, executar:
+   npm install
+   npm run dev
+5. Abrir http://localhost:3000
+
+Antes de liberar acesso pago, será necessário revisar as políticas RLS, implementar autenticação, validação de assinatura no servidor e integração Mercado Pago com webhook.
