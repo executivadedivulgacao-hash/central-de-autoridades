@@ -1,4 +1,5 @@
- "use client";
+
+"use client";
 
 import { useState } from "react";
 import { getSupabase } from "../lib/supabase";
@@ -13,33 +14,72 @@ type Authority = {
 
 export default function Home() {
   const [term, setTerm] = useState("");
+  const [ministry, setMinistry] = useState("");
+  const [unit, setUnit] = useState("");
+  const [cargo, setCargo] = useState("");
   const [items, setItems] = useState<Authority[]>([]);
-  const [message, setMessage] = useState("Digite o nome de uma autoridade ou um cargo para começar.");
+  const [message, setMessage] = useState(
+    "Pesquise por nome ou cargo para encontrar uma autoridade."
+  );
   const [loading, setLoading] = useState(false);
 
   async function search() {
-    const value = term.trim();
-    if (!value) {
-      setMessage("Digite um nome ou cargo para pesquisar.");
+    if (!term.trim() && !ministry && !unit && !cargo) {
+      setMessage("Informe pelo menos um critério para pesquisar.");
       setItems([]);
       return;
     }
+
     setLoading(true);
     setMessage("");
+
     try {
       const supabase = getSupabase();
-      const { data, error } = await supabase
+
+      let query = supabase
         .from("autoridades")
-        .select("id,nome_completo,cargo,situacao,orgao_id")
-        .or(`nome_completo.ilike.%${value}%,cargo.ilike.%${value}%`)
-        .limit(20);
+        .select("id,nome_completo,cargo,situacao,orgao_id");
+
+      if (term.trim()) {
+        const value = term.trim().replace(/[%_,]/g, " ");
+        query = query.or(
+          `nome_completo.ilike.%${value}%,cargo.ilike.%${value}%`
+        );
+      }
+
+      if (cargo) {
+        query = query.ilike("cargo", `%${cargo}%`);
+      }
+
+      if (ministry) {
+        query = query.eq("orgao_id", ministry);
+      }
+
+      const { data, error } = await query.limit(30);
 
       if (error) throw error;
-      setItems(data ?? []);
-      setMessage(data?.length ? "" : "Nenhum resultado encontrado. Tente outro termo.");
+
+      let results = data ?? [];
+
+      if (unit) {
+        results = results.filter(
+          (item) => item.orgao_id === ministry
+        );
+      }
+
+      setItems(results);
+      setMessage(
+        results.length
+          ? ""
+          : "Nenhum resultado encontrado. Tente outros critérios."
+      );
     } catch (err) {
       setItems([]);
-      setMessage(err instanceof Error ? err.message : "Não foi possível realizar a busca.");
+      setMessage(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível realizar a pesquisa."
+      );
     } finally {
       setLoading(false);
     }
@@ -47,36 +87,128 @@ export default function Home() {
 
   return (
     <main>
-      <header className="topbar">
-        <a className="brand" href="/">Central de Autoridades</a>
-        <span className="tag">INFORMAÇÃO INSTITUCIONAL</span>
+      <header className="site-header">
+        <a href="/" className="brand">
+          <span className="brand-symbol">CA</span>
+          <span>
+            <strong>Central de Autoridades</strong>
+            <small>DIRETÓRIO DE CONTATOS INSTITUCIONAIS</small>
+          </span>
+        </a>
+        <a href="#planos" className="login-link">♟ Entrar</a>
       </header>
 
-      <section className="hero">
-        <div className="eyebrow">PESQUISA INSTITUCIONAL</div>
-        <h1>Encontre autoridades e contatos institucionais em um só lugar.</h1>
-        <p className="intro">Pesquise por nome ou cargo e consulte informações públicas de forma organizada.</p>
+      <nav className="main-nav">
+        <a href="/">⌂ Início</a>
+        <a href="#pesquisa">▦ Ministérios</a>
+        <a href="#pesquisa">◇ Órgãos</a>
+        <a href="#resultados">♟ Autoridades</a>
+        <a href="#planos">▤ Planos e Preços</a>
+        <a href="#ajuda">ⓘ Ajuda</a>
+      </nav>
 
-        <div className="searchbox">
-          <input
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && search()}
-            placeholder="Digite o nome ou cargo da autoridade"
-            aria-label="Nome ou cargo da autoridade"
-          />
-          <button onClick={search} disabled={loading}>{loading ? "Pesquisando..." : "Pesquisar"}</button>
+      <section className="hero">
+        <div className="hero-content">
+          <div className="eyebrow">DIRETÓRIO INSTITUCIONAL</div>
+          <h1>
+            Encontre os contatos de autoridades da Administração Pública Federal
+          </h1>
+          <p>
+            Pesquisa rápida, informações confiáveis e organizadas para
+            facilitar o trabalho da sua secretaria.
+          </p>
         </div>
-        <p className="hint">A busca exibirá somente os dados básicos autorizados no banco de dados.</p>
       </section>
 
-      <section className="results">
-        <div className="sectionhead">
+      <section className="search-panel" id="pesquisa">
+        <h2>⌕ Pesquisar Autoridade</h2>
+
+        <div className="search-grid">
+          <label>
+            Ministério
+            <select
+              value={ministry}
+              onChange={(e) => setMinistry(e.target.value)}
+            >
+              <option value="">Todos os Ministérios</option>
+            </select>
+          </label>
+
+          <label>
+            Órgão / Unidade
+            <select
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+            >
+              <option value="">Selecione o Órgão</option>
+            </select>
+          </label>
+
+          <label>
+            Nome da Autoridade
+            <input
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && search()}
+              placeholder="Digite o nome"
+            />
+          </label>
+
+          <label>
+            Cargo
+            <select
+              value={cargo}
+              onChange={(e) => setCargo(e.target.value)}
+            >
+              <option value="">Todos os cargos</option>
+              <option value="Ministro">Ministro</option>
+              <option value="Secretário">Secretário</option>
+              <option value="Diretor">Diretor</option>
+              <option value="Assessor">Assessor</option>
+              <option value="Chefe">Chefe</option>
+            </select>
+          </label>
+
+          <button onClick={search} disabled={loading}>
+            {loading ? "Buscando..." : "⌕ Buscar"}
+          </button>
+        </div>
+        <p className="search-hint">
+          Os resultados exibem informações básicas. Os contatos completos
+          dependem do acesso autorizado.
+        </p>
+      </section>
+
+      <section className="benefits">
+        <article>
+          <span>▤</span>
+          <strong>Base organizada</strong>
+          <p>Contatos institucionais reunidos em um só lugar</p>
+        </article>
+        <article>
+          <span>ϟ</span>
+          <strong>Agilidade</strong>
+          <p>Encontre rapidamente a autoridade que precisa</p>
+        </article>
+        <article>
+          <span>◇</span>
+          <strong>Acesso protegido</strong>
+          <p>Detalhes completos conforme o plano</p>
+        </article>
+        <article>
+          <span>⌘</span>
+          <strong>Visão hierárquica</strong>
+          <p>Ministérios, órgãos, unidades e autoridades</p>
+        </article>
+      </section>
+
+      <section className="results" id="resultados">
+        <div className="section-head">
           <div>
-            <div className="eyebrow">RESULTADOS</div>
+            <span className="eyebrow">RESULTADOS</span>
             <h2>Autoridades encontradas</h2>
           </div>
-          <span className="count">{items.length} resultado(s)</span>
+          <span>{items.length} resultado(s)</span>
         </div>
 
         {message && <div className="notice">{message}</div>}
@@ -84,15 +216,16 @@ export default function Home() {
         <div className="cards">
           {items.map((item) => (
             <article className="person" key={item.id}>
-              <div className="avatar">{item.nome_completo?.slice(0, 1) ?? "A"}</div>
-              <div className="personinfo">
+              <div className="avatar">
+                {item.nome_completo.slice(0, 1)}
+              </div>
+              <div className="person-info">
                 <h3>{item.nome_completo}</h3>
                 <p>{item.cargo || "Cargo não informado"}</p>
-                <span className="status">{item.situacao || "Situação não informada"}</span>
+                <small>{item.situacao || "Situação não informada"}</small>
               </div>
               <div className="locked">
-                <span aria-hidden="true">🔒</span>
-                <strong>Contato institucional</strong>
+                <strong>🔒 Contato institucional</strong>
                 <small>Área reservada</small>
               </div>
             </article>
@@ -100,17 +233,28 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="plans">
-        <div className="eyebrow">ACESSO COMPLETO</div>
-        <h2>Tenha acesso às informações institucionais completas</h2>
-        <p>Os planos de assinatura serão disponibilizados após a configuração segura do cadastro e dos pagamentos.</p>
-        <div className="planrow">
-          <div><strong>Plano mensal</strong><span>Preço a definir</span></div>
-          <div><strong>Plano anual</strong><span>Preço a definir</span></div>
+      <section className="plans" id="planos">
+        <span className="eyebrow">ACESSO COMPLETO</span>
+        <h2>Tenha a Central de Autoridades ao seu alcance</h2>
+        <p>
+          Consulte informações institucionais organizadas e encontre
+          rapidamente os contatos de que precisa.
+        </p>
+        <div className="plan-row">
+          <article>
+            <strong>Plano mensal</strong>
+            <span>Em breve</span>
+          </article>
+          <article>
+            <strong>Plano anual</strong>
+            <span>Em breve</span>
+          </article>
         </div>
       </section>
 
-      <footer>Central de Autoridades · Informações sujeitas à conferência nas fontes oficiais.</footer>
+      <footer id="ajuda">
+        Central de Autoridades · Informações sujeitas à conferência nas fontes oficiais.
+      </footer>
     </main>
   );
 }
