@@ -1,27 +1,99 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSupabase } from "../lib/supabase";
 
+type Ministry = {
+  id: number;
+  nome: string;
+};
+
+type Unit = {
+  id: number;
+  orgao_id: number;
+  unidade_pai_id: number | null;
+  nome: string;
+  tipo: string | null;
+};
+
 type Authority = {
-  id: string;
+  id: number;
   nome_completo: string;
   cargo: string | null;
   situacao: string | null;
-  orgao_id: string | null;
+  orgao_id: number | null;
+  unidade_id: number | null;
 };
 
 export default function Home() {
-  const [term, setTerm] = useState("");
+  const [ministries, setMinistries] = useState<Ministry[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
   const [ministry, setMinistry] = useState("");
   const [unit, setUnit] = useState("");
+  const [term, setTerm] = useState("");
   const [cargo, setCargo] = useState("");
   const [items, setItems] = useState<Authority[]>([]);
   const [message, setMessage] = useState(
-    "Pesquise por nome ou cargo para encontrar uma autoridade."
+    "Selecione os filtros ou pesquise por nome ou cargo."
   );
   const [loading, setLoading] = useState(false);
+  const [loadingMinistries, setLoadingMinistries] = useState(true);
+
+  useEffect(() => {
+    async function loadMinistries() {
+      try {
+        const supabase = getSupabase();
+        const { data, error } = await supabase
+          .from("orgaos")
+          .select("id,nome")
+          .eq("esfera", "federal")
+          .order("nome");
+
+        if (error) throw error;
+        setMinistries(data ?? []);
+      } catch (error) {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar os ministérios."
+        );
+      } finally {
+        setLoadingMinistries(false);
+      }
+    }
+
+    loadMinistries();
+  }, []);
+
+  useEffect(() => {
+    async function loadUnits() {
+      setUnits([]);
+      setUnit("");
+
+      if (!ministry) return;
+
+      try {
+        const supabase = getSupabase();
+        const { data, error } = await supabase
+          .from("unidades")
+          .select("id,orgao_id,unidade_pai_id,nome,tipo")
+          .eq("orgao_id", Number(ministry))
+          .order("nome");
+
+        if (error) throw error;
+        setUnits(data ?? []);
+      } catch (error) {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar as unidades."
+        );
+      }
+    }
+
+    loadUnits();
+  }, [ministry]);
 
   async function search() {
     if (!term.trim() && !ministry && !unit && !cargo) {
@@ -38,7 +110,7 @@ export default function Home() {
 
       let query = supabase
         .from("autoridades")
-        .select("id,nome_completo,cargo,situacao,orgao_id");
+        .select("id,nome_completo,cargo,situacao,orgao_id,unidade_id");
 
       if (term.trim()) {
         const value = term.trim().replace(/[%_,]/g, " ");
@@ -47,37 +119,33 @@ export default function Home() {
         );
       }
 
-      if (cargo) {
-        query = query.ilike("cargo", `%${cargo}%`);
+      if (ministry) {
+        query = query.eq("orgao_id", Number(ministry));
       }
 
-      if (ministry) {
-        query = query.eq("orgao_id", ministry);
+      if (unit) {
+        query = query.eq("unidade_id", Number(unit));
+      }
+
+      if (cargo) {
+        query = query.ilike("cargo", `%${cargo}%`);
       }
 
       const { data, error } = await query.limit(30);
 
       if (error) throw error;
 
-      let results = data ?? [];
-
-      if (unit) {
-        results = results.filter(
-          (item) => item.orgao_id === ministry
-        );
-      }
-
-      setItems(results);
+      setItems(data ?? []);
       setMessage(
-        results.length
+        data?.length
           ? ""
           : "Nenhum resultado encontrado. Tente outros critérios."
       );
-    } catch (err) {
+    } catch (error) {
       setItems([]);
       setMessage(
-        err instanceof Error
-          ? err.message
+        error instanceof Error
+          ? error.message
           : "Não foi possível realizar a pesquisa."
       );
     } finally {
@@ -129,8 +197,16 @@ export default function Home() {
             <select
               value={ministry}
               onChange={(e) => setMinistry(e.target.value)}
+              disabled={loadingMinistries}
             >
-              <option value="">Todos os Ministérios</option>
+              <option value="">
+                {loadingMinistries ? "Carregando..." : "Todos os Ministérios"}
+              </option>
+              {ministries.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.nome}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -139,8 +215,14 @@ export default function Home() {
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
+              disabled={!ministry}
             >
-              <option value="">Selecione o Órgão</option>
+              <option value="">Todas as unidades</option>
+              {units.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.nome}
+                </option>
+              ))}
             </select>
           </label>
 
@@ -173,6 +255,7 @@ export default function Home() {
             {loading ? "Buscando..." : "⌕ Buscar"}
           </button>
         </div>
+
         <p className="search-hint">
           Os resultados exibem informações básicas. Os contatos completos
           dependem do acesso autorizado.
@@ -217,7 +300,7 @@ export default function Home() {
           {items.map((item) => (
             <article className="person" key={item.id}>
               <div className="avatar">
-                {item.nome_completo.slice(0, 1)}
+                {item.nome_completo?.slice(0, 1) ?? "A"}
               </div>
               <div className="person-info">
                 <h3>{item.nome_completo}</h3>
