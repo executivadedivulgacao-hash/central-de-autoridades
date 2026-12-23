@@ -1,8 +1,14 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { getSupabase } from "../lib/supabase";
+import { accentPattern, matchesAll, tokenize } from "../lib/search";
+
+// Somente colunas públicas. Contatos (e-mail, telefone, ramal) não são
+// solicitados aqui e continuam bloqueados para a chave pública no Supabase.
+const PUBLIC_COLUMNS =
+  "id,nome_completo,cargo,situacao,orgao_id,unidade_id,unidade:unidades(nome),orgao:orgaos(nome)";
+const MAX_RESULTS = 30;
 
 type Ministry = {
   id: number;
@@ -24,6 +30,8 @@ type Authority = {
   situacao: string | null;
   orgao_id: number | null;
   unidade_id: number | null;
+  unidade: { nome: string } | null;
+  orgao: { nome: string } | null;
 };
 
 export default function Home() {
@@ -96,7 +104,7 @@ export default function Home() {
   }, [ministry]);
 
   async function search() {
-    if (!term.trim() && !ministry && !unit && !cargo) {
+    if (!tokenize(term).length && !ministry && !unit && !cargo) {
       setMessage("Informe pelo menos um critério para pesquisar.");
       setItems([]);
       return;
@@ -108,14 +116,17 @@ export default function Home() {
     try {
       const supabase = getSupabase();
 
-      let query = supabase
-        .from("autoridades")
-        .select("id,nome_completo,cargo,situacao,orgao_id,unidade_id");
+      const tokens = tokenize(term);
+      const cargoTokens = tokenize(cargo);
 
-      if (term.trim()) {
-        const value = term.trim().replace(/[%_,]/g, " ");
+      let query = supabase.from("autoridades").select(PUBLIC_COLUMNS);
+
+      // Cada palavra digitada precisa aparecer no nome OU no cargo.
+      // Grupos .or() encadeados são combinados com E pelo PostgREST.
+      for (const token of tokens) {
+        const pattern = accentPattern(token);
         query = query.or(
-          `nome_completo.ilike.%${value}%,cargo.ilike.%${value}%`
+          `nome_completo.ilike.${pattern},cargo.ilike.${pattern}`
         );
       }
 
@@ -127,17 +138,29 @@ export default function Home() {
         query = query.eq("unidade_id", Number(unit));
       }
 
-      if (cargo) {
-        query = query.ilike("cargo", `%${cargo}%`);
+      for (const token of cargoTokens) {
+        query = query.ilike("cargo", accentPattern(token));
       }
 
-      const { data, error } = await query.limit(30);
+      const { data: rows, error } = await query
+        .order("nome_completo")
+        .limit(MAX_RESULTS * 3)
+        .returns<Authority[]>();
 
       if (error) throw error;
 
-      setItems(data ?? []);
+      // Remove falsos positivos do curinga, comparando sem acentos.
+      const data = (rows ?? [])
+        .filter(
+          (row) =>
+            matchesAll(tokens, row.nome_completo, row.cargo) &&
+            matchesAll(cargoTokens, row.cargo)
+        )
+        .slice(0, MAX_RESULTS);
+
+      setItems(data);
       setMessage(
-        data?.length
+        data.length
           ? ""
           : "Nenhum resultado encontrado. Tente outros critérios."
       );
@@ -305,6 +328,13 @@ export default function Home() {
               <div className="person-info">
                 <h3>{item.nome_completo}</h3>
                 <p>{item.cargo || "Cargo não informado"}</p>
+                {(item.unidade?.nome || item.orgao?.nome) && (
+                  <small>
+                    {[item.unidade?.nome, item.orgao?.nome]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                )}
                 <small>{item.situacao || "Situação não informada"}</small>
               </div>
               <div className="locked">
